@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from bronson import themes
 from bronson.cache import Cache
-from bronson.cli import ActionsDashboard
+from bronson.cli import ActionsDashboard, JobPane
 
 
 def palette(name, background, error, dark=True):
@@ -271,6 +271,39 @@ class LiveThemeTests(ThemeFixture, unittest.IsolatedAsyncioTestCase):
                     assert cursor.bgcolor is not None and cursor.color is not None
                     self.assertEqual(cursor.bgcolor.get_truecolor().hex, "#73a6b6")
                     self.assertEqual(cursor.color.get_truecolor().hex, canvas)
+
+    async def test_branch_and_revision_metadata_stay_neutral_beside_repository_identity(self):
+        from textual.color import Color
+        from textual.widgets import Static
+
+        path = self.palettes / "flume-dusk.json"
+        data = json.loads(path.read_text())
+        data["secondary"] = "#b99add"
+        data["roles"].update(
+            text_subtle="#a6a2bb", accent_secondary="#b99add", accent_tertiary="#8fc9d2"
+        )
+        path.write_text(json.dumps(data))
+        app = ActionsDashboard("owner/repo", Cache(self.root / "cache"))
+        item = {
+            "databaseId": 1,
+            "attempt": 1,
+            "workflowName": "CI",
+            "headBranch": "topic/neutral",
+            "headSha": "abcdef123456",
+            "status": "in_progress",
+        }
+        with patch.object(app, "poll"):
+            async with app.run_test() as pilot:
+                meta = app.query_one("#detail-meta", Static)
+                with patch.object(meta, "update", wraps=meta.update) as update:
+                    app.query_one(JobPane).show_run(item)
+                text = update.call_args.args[0]
+                for token in ("topic/neutral", "abcdef1"):
+                    position = text.plain.index(token)
+                    span = next(span for span in text.spans if span.start <= position < span.end)
+                    self.assertEqual(str(span.style), "#a6a2bb")
+                await pilot.pause()
+                self.assertEqual(app.query_one("#repo-title").styles.color, Color.parse("#b99add"))
 
     async def test_follows_atomic_current_swap(self):
         themes.load_flume_themes()

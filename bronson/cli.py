@@ -821,11 +821,9 @@ class JobPane(Vertical):
             run.get("workflowName") or "Workflow", style=self.app.color("text_subtle", "dim")
         )
         meta.append(" · ")
-        meta.append(
-            run.get("headBranch") or "?", style=self.app.color("accent_secondary", "magenta")
-        )
+        meta.append(run.get("headBranch") or "?", style=self.app.color("text_subtle", "dim"))
         meta.append(" · ")
-        meta.append((run.get("headSha") or "")[:7], style=self.app.color("accent_tertiary", "cyan"))
+        meta.append((run.get("headSha") or "")[:7], style=self.app.color("text_subtle", "dim"))
         self.query_one("#detail-meta", Static).update(meta)
         role, fallback, glyph = status_glyph(status)
         now = datetime.now(timezone.utc)
@@ -1712,7 +1710,7 @@ class ActionsDashboard(App):
         )
         name.append(
             run.get("headBranch") or "?",
-            style="not bold " + self.color("accent_secondary", "magenta"),
+            style="not bold " + self.color("text_subtle", "dim"),
         )
         name.append(" · ", style="not bold " + self.color("text_subtle", "dim"))
         name.append_text(self.gates_cell(run))

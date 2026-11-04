@@ -4,6 +4,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -78,6 +79,18 @@ class HelpersTest(unittest.TestCase):
         app.update_footer()
         app.resize_layout()
         app.apply_gates(1, tui.run_revision(run()), [], None)
+
+    def test_run_branch_metadata_uses_neutral_ink(self):
+        app = tui.ActionsDashboard("owner/repo", self.cache)
+        item = {**run(), "headBranch": "topic/neutral"}
+        colors = {"text_subtle": "#a6a2bb", "accent_secondary": "#b99add"}
+        with patch.object(
+            app, "color", side_effect=lambda role, fallback: colors.get(role, fallback)
+        ):
+            text = app.run_cells(item, datetime(2026, 1, 1, tzinfo=timezone.utc))[1]
+        position = text.plain.index("topic/neutral")
+        branch = next(span for span in text.spans if span.start <= position < span.end)
+        self.assertEqual(str(branch.style), "not bold #a6a2bb")
 
     def test_run_search_matches_metadata_case_insensitively(self):
         item = {
