@@ -24,17 +24,27 @@ ERROR_RE = re.compile(
 )
 WARNING_RE = re.compile(r"##\[warning\]|^\s*warning:|^\s*WARN(?:ING)?:", re.IGNORECASE)
 GROUP_RE = re.compile(r"##\[(?:group|endgroup)\]", re.IGNORECASE)
+TERMINAL_CONTROL_RE = re.compile(
+    # Consume the payload even when no terminator follows, so it is never rescanned.
+    r"(?:\x1b[P\]X^_]|[\x90\x98\x9d-\x9f])[^\x07\x1b\x9c]*(?:\x07|\x1b\\|\x9c)?"
+    # CSI allows embedded C0 controls, but CAN, SUB and ESC end the sequence.
+    r"|(?:\x1b\[|\x9b)[\x00-\x17\x19\x1c-?\x7f]*[@-~]?"
+    r"|\x1b[ -/]*[0-~]"  # Other ESC sequences.
+    r"|[\x00-\x08\x0a-\x1f\x7f-\x9f]"  # Any remaining control characters, except tabs.
+)
 
 
 def clean_log_line(content: str) -> str:
-    """Terminal colors must not hide diagnostics or determine their severity."""
-    if "\x1b" in content:
-        content = Text.from_ansi(content).plain
-    return content.lstrip("\ufeff")
+    """Keep log text and tabs without interpreting terminal controls or styles."""
+    return TERMINAL_CONTROL_RE.sub("", content).lstrip("\ufeff")
 
 
 def log_severity(content: str) -> str | None:
-    content = TIMESTAMP_RE.sub("", clean_log_line(content))
+    return _severity(clean_log_line(content))
+
+
+def _severity(content: str) -> str | None:
+    content = TIMESTAMP_RE.sub("", content)
     if ERROR_RE.search(content):
         return "error"
     if WARNING_RE.search(content):
@@ -61,7 +71,7 @@ def paint_log(text: Text, color: Callable[[str, str], str]) -> Text:
 def style_log_line(line: Text, content: str) -> Text:
     """Dim timestamps and use the same severity as the rail and navigation."""
     content = clean_log_line(content)
-    severity = log_severity(content)
+    severity = _severity(content)
     match = TIMESTAMP_RE.match(content)
     if match:
         line.append(match.group(0), style="dim")
@@ -90,11 +100,13 @@ def render_log(raw: str, fallback_label: str, prefix_columns: int, label_index: 
     if not raw.strip():
         return [Text("(no log output yet)", style="dim")]
 
-    raw_lines = raw.splitlines()
+    # splitlines() would interpret some terminal control bytes as line breaks.
+    raw_lines = raw.removesuffix("\n").split("\n")
+    fallback_label = clean_log_line(fallback_label)
     lines: list[Text] = []
     current_label: str | None = None
     for raw_line in raw_lines[:LOG_MAX_LINES]:
-        parts = raw_line.split("\t", prefix_columns) if prefix_columns else [raw_line]
+        parts = clean_log_line(raw_line).split("\t", prefix_columns) if prefix_columns else []
         if not prefix_columns or len(parts) < prefix_columns + 1:
             label, content = current_label or fallback_label, raw_line
         else:
@@ -105,7 +117,7 @@ def render_log(raw: str, fallback_label: str, prefix_columns: int, label_index: 
         if label != current_label:
             current_label = label
             lines.append(Text(f"── {label} ", style="bold dim"))
-        lines.append(style_log_line(Text(), content.lstrip("\ufeff")))
+        lines.append(style_log_line(Text(), content))
 
     if len(raw_lines) > LOG_MAX_LINES:
         lines.append(Text(f"… truncated after {LOG_MAX_LINES} lines", style="dim italic"))

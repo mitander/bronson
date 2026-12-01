@@ -171,17 +171,43 @@ class GitHubTests(unittest.TestCase):
                     self.provider.mutate(42, "rerun_failed")
                 execute.assert_called_once()
 
-    def test_log_download_and_errors(self) -> None:
-        success = subprocess.CompletedProcess([], 0, "raw trace\n", "")
+    def test_log_download_captures_raw_ansi_output(self) -> None:
+        raw = "\x1b[31mraw trace\x1b[0m\n"
+        success = subprocess.CompletedProcess([], 0, raw, "")
         with patch("bronson.providers.github.run_process", return_value=success) as execute:
-            self.assertEqual(self.provider.job_log(10), "raw trace\n")
-        self.assertEqual(
-            execute.call_args.args[0],
-            ["gh", "api", "repos/owner/repo/actions/jobs/10/logs"],
+            self.assertEqual(self.provider.job_log(10), raw)
+        execute.assert_called_once_with(
+            ["gh", "api", "repos/owner/repo/actions/jobs/10/logs", "--allow-escape-sequences"],
+            timeout=60,
+            cancelled=self.provider.cancelled,
         )
-        self.assertEqual(execute.call_args.kwargs["timeout"], 60)
-        failure = subprocess.CompletedProcess([], 1, "", "untrusted diagnostics")
-        with patch("bronson.providers.github.run_process", return_value=failure):
-            with self.assertRaisesRegex(ValueError, r"gh exited with code 1") as raised:
-                self.provider.job_log(10)
-        self.assertNotIn("untrusted diagnostics", str(raised.exception))
+
+    def test_log_download_falls_back_only_when_gh_lacks_the_flag(self) -> None:
+        unsupported = subprocess.CompletedProcess(
+            [], 1, "", "unknown flag: --allow-escape-sequences\n\nUsage: gh api\n"
+        )
+        success = subprocess.CompletedProcess([], 0, "raw trace\n", "")
+        with patch(
+            "bronson.providers.github.run_process", side_effect=[unsupported, success]
+        ) as execute:
+            self.assertEqual(self.provider.job_log(10), "raw trace\n")
+        self.assertEqual(execute.call_count, 2)
+        self.assertEqual(
+            execute.call_args.args[0], ["gh", "api", "repos/owner/repo/actions/jobs/10/logs"]
+        )
+        self.assertEqual(
+            execute.call_args.kwargs, {"timeout": 60, "cancelled": self.provider.cancelled}
+        )
+
+    def test_log_error_shows_http_status_but_not_raw_diagnostics(self) -> None:
+        for stderr, detail in (
+            ("gh: \x1b[31muntrusted diagnostics\x1b[0m (HTTP 404)\n", "HTTP 404"),
+            ("untrusted diagnostics", "gh exited with code 1"),
+        ):
+            with self.subTest(detail=detail):
+                failure = subprocess.CompletedProcess([], 1, "untrusted stdout", stderr)
+                with patch("bronson.providers.github.run_process", return_value=failure) as execute:
+                    with self.assertRaises(ValueError) as raised:
+                        self.provider.job_log(10)
+                execute.assert_called_once()
+                self.assertEqual(str(raised.exception), f"GitHub log download failed ({detail})")

@@ -1,6 +1,7 @@
 """GitHub CLI mapping and actions for github.com repositories."""
 
 import json
+import re
 from collections.abc import Callable
 from typing import cast
 
@@ -127,19 +128,20 @@ class GitHubProvider:
         return RunDetails(self.jobs(run_id))
 
     def job_log(self, job_id: int) -> str:
-        result = run_process(
-            [
-                "gh",
-                "api",
-                f"repos/{self.repository.path}/actions/jobs/{job_id}/logs",
-            ],
-            timeout=60,
-            cancelled=self.cancelled,
-        )
+        args = ["gh", "api", f"repos/{self.repository.path}/actions/jobs/{job_id}/logs"]
+        escape_flag = "--allow-escape-sequences"
+        # stdout is captured, not written to the terminal. The log renderer strips controls.
+        result = run_process([*args, escape_flag], timeout=60, cancelled=self.cancelled)
+        if result.returncode and result.stderr.partition("\n")[0] == f"unknown flag: {escape_flag}":
+            # Older gh versions printed the log without requiring an opt-in.
+            result = run_process(args, timeout=60, cancelled=self.cancelled)
         if result.returncode:
-            raise ValueError(
-                f"GitHub log download failed (gh exited with code {result.returncode})"
+            # gh errors can contain response text. Expose only a recognized HTTP status.
+            status = re.fullmatch(
+                r"gh: .* \(HTTP ([1-5][0-9]{2})\)", result.stderr.partition("\n")[0]
             )
+            detail = f"HTTP {status[1]}" if status else f"gh exited with code {result.returncode}"
+            raise ValueError(f"GitHub log download failed ({detail})")
         return result.stdout
 
     def mutate(self, run_id: int, action: Mutation) -> None:

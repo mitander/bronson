@@ -16,6 +16,39 @@ class LogsTest(unittest.TestCase):
             ["── setup ", "first", "── fallback ", "second", "── test ", "third", "fourth"],
         )
 
+    def test_rendering_strips_terminal_controls_without_losing_diagnostics(self):
+        raw = (
+            "\x1b[2J\x1b]0;hidden title\x07\x90hidden payload\x9c"
+            "\x9b31\x00merror: bad\x1b[0m\x08\x0b\x85\x7f\tinput\r\n"
+            "still readable\x1b]0;unfinished title\n"
+            "next line\n"
+        )
+        lines = logs.render_log(raw, "\x1b[1mbuild\x1b[0m", 0, 0)
+        self.assertEqual(
+            [line.plain for line in lines],
+            ["── build ", "error: bad\tinput", "still readable", "next line"],
+        )
+        self.assertEqual(str(lines[1].spans[0].style), "red")
+
+    def test_cancelled_csi_keeps_the_following_diagnostic(self):
+        for cancel in ("\x18", "\x1a"):
+            with self.subTest(cancel=cancel):
+                raw = f"\x1b[31{cancel}error: bad"
+                lines = logs.render_log(raw, "build", 0, 0)
+                self.assertEqual([line.plain for line in lines], ["── build ", "error: bad"])
+                self.assertEqual(str(lines[1].spans[0].style), "red")
+
+    def test_unterminated_control_string_is_consumed_once(self):
+        raw = "\x9d" * 100_000 + "\x1b[0merror: bad"
+        lines = logs.render_log(raw, "build", 0, 0)
+        self.assertEqual([line.plain for line in lines], ["── build ", "error: bad"])
+        self.assertEqual(str(lines[1].spans[0].style), "red")
+
+    def test_control_string_tabs_do_not_split_prefix_columns(self):
+        raw = "build\tstep\x1b]0;hidden\ttitle\x1b\\\tfirst\n"
+        lines = logs.render_log(raw, "fallback", 2, 1)
+        self.assertEqual([line.plain for line in lines], ["── step ", "first"])
+
     def test_rendering_truncates_at_the_existing_limit(self):
         raw = "line\n" * logs.LOG_MAX_LINES
         lines = logs.render_log(raw, "build", 0, 0)
