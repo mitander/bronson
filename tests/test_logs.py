@@ -76,6 +76,22 @@ class LogsTest(unittest.TestCase):
         group = logs.style_log_line(Text(), "##[group]build")
         self.assertEqual(str(group.spans[0].style), "dim")
 
+    def test_display_compacts_utc_time_and_preserves_indentation(self):
+        line = logs.style_log_line(Text(), "2026-11-01T11:51:28.2197390Z   warning: unused")
+        full = logs.display_log_line(line, preview=False)
+        preview = logs.display_log_line(line, preview=True)
+        self.assertEqual(full.plain, "11:51:28Z    warning: unused")
+        self.assertEqual(preview.plain, "  warning: unused")
+        self.assertEqual([span.style for span in full.spans], ["dim", "yellow"])
+
+    def test_preview_formats_group_boundaries_without_hiding_contents(self):
+        raw = "##[group]Operating System\nUbuntu\n##[endgroup]\nprinted ##[group] literally"
+        rows = logs.render_log(raw, "build", 0, 0)
+        preview = [logs.display_log_line(row, preview=True).plain for row in rows]
+        self.assertEqual(
+            preview, ["── build ", "Operating System", "Ubuntu", "", "printed ##[group] literally"]
+        )
+
     def test_raw_log_lines_stay_in_one_section_and_empty_is_a_list(self):
         lines = logs.render_log("first\n##[error]second", "build", 0, 0)
         self.assertEqual([line.plain for line in lines], ["── build ", "first", "##[error]second"])

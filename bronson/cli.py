@@ -52,11 +52,10 @@ from textual.worker import NoActiveWorker, get_current_worker
 from bronson.cache import Cache, DashboardSnapshot
 from bronson.logs import (
     LOG_MAX_LINES,
-    TIMESTAMP_RE,
+    display_log_line,
     log_severity,
     paint_log,
     render_log,
-    style_log_line,
 )
 from bronson.models import Repository, RunDetails, run_revision
 from bronson.providers import Mutation, Provider
@@ -412,13 +411,13 @@ class LogScreen(ModalScreen):
 
     def apply_log(self, text: list[Text]) -> None:
         self._raw_lines = text
-        text = [paint_log(line, self.app.color) for line in text]
-        self.lines = text
         self.error_rows = {
             i
             for i, line in enumerate(text)
             if not line.plain.startswith("──") and log_severity(line.plain) == "error"
         }
+        text = [paint_log(display_log_line(line, preview=False), self.app.color) for line in text]
+        self.lines = text
         failures = sorted(i for i in self.error_rows if i - 1 not in self.error_rows)
         if failures != self.failure_rows:
             self._failure_row = self._failure_scroll_y = None
@@ -903,15 +902,14 @@ class JobPane(Vertical):
             start = max(0, errors[0] - 3) if errors else 0
             # Timestamps dominate narrow previews. Keep them in expanded logs.
             excerpt = Text("\n").join(
-                style_log_line(Text(), TIMESTAMP_RE.sub("", line.plain))
-                for line in lines[start : start + 200]
+                display_log_line(line, preview=True) for line in lines[start : start + 200]
             )
-            diagnostics = f"{blocks} diagnostic {'block' if blocks == 1 else 'blocks'}"
-            if blocks and job.get("conclusion") == "success":
-                diagnostics += " · job passed"
-            title = (
-                f"Log preview · {diagnostics} · lines {start + 1}–{min(len(lines), start + 200)}"
-            )
+            title = "Log preview"
+            if blocks:
+                title += f" · {blocks} diagnostic {'block' if blocks == 1 else 'blocks'}"
+                if job.get("conclusion") == "success":
+                    title += " · job passed"
+            title += f" · lines {start + 1}–{min(len(lines), start + 200)}"
             error = None if raw else "No log output published yet. Retrying…"
         except (OSError, subprocess.SubprocessError, ValueError):
             excerpt, title, error = Text(), "Log preview", "Couldn't fetch log. Retrying…"

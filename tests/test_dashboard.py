@@ -14,6 +14,7 @@ from textual.widgets import DataTable, Input, Static
 
 import bronson.cli as tui
 import bronson.providers.github as github
+from bronson.logs import style_log_line
 from bronson.providers.github import GitHubProvider
 
 
@@ -357,7 +358,7 @@ class DashboardTest(unittest.IsolatedAsyncioTestCase):
             await self.settle(app, pilot)
             lines = [Text(f"output {i}") for i in range(1000)]
             for i in (123, 124, 991, 998):
-                lines[i] = tui.style_log_line(Text(), "error: broken")
+                lines[i] = style_log_line(Text(), "2026-11-01T11:51:28.2197390Z error: broken")
             lines[10] = Text("red but not an error", style="red")
             screen.apply_log(lines)
             await pilot.pause()

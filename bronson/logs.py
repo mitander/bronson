@@ -6,7 +6,7 @@ from collections.abc import Callable
 from rich.text import Span, Text
 
 LOG_MAX_LINES = 20000
-TIMESTAMP_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T[\d:.]+Z\s?")
+TIMESTAMP_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T(\d{2}:\d{2}:\d{2})(?:\.\d+)?Z\s?")
 ERROR_RE = re.compile(
     r"##\[error\]|^\s*::error(?:\s.*?)?::"  # GitHub annotations
     r"|^\s*(?:error(?:\[[^\]]+\])?|fatal)(?:\s+[A-Z]+\d+)?:"
@@ -85,6 +85,28 @@ def style_log_line(line: Text, content: str) -> Text:
     else:
         line.append(content)
     return line
+
+
+def display_log_line(line: Text, *, preview: bool) -> Text:
+    """Format the view after diagnostics have been located in the original rows."""
+    stamp = TIMESTAMP_RE.match(line.plain)
+    prefix = Text()
+    if stamp:
+        if not preview:
+            prefix.append(stamp.group(1) + "Z  ", style="dim")
+        line = line[stamp.end() :]
+
+    content = line.plain
+    if content.startswith("##[group]"):
+        prefix.append(content.removeprefix("##[group]"), style="bold dim")
+    elif content == "##[endgroup]":
+        if not preview:
+            prefix.append("end group", style="dim")
+    elif not prefix:
+        return line
+    else:
+        prefix.append(line)
+    return prefix
 
 
 def render_log(raw: str, fallback_label: str, prefix_columns: int, label_index: int) -> list[Text]:
